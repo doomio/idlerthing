@@ -24,6 +24,7 @@
 package pulsedmedia
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,6 +45,13 @@ const FeedURL = "https://pulsedmedia.com/remote/pmapi-feed.php"
 // maxBody caps how much of a response is read. A feed is a few hundred KB at
 // most; anything larger is a wrong URL answering with something else.
 const maxBody = 4 << 20
+
+// maxServices caps how many services a feed may list. An account is a handful
+// of services, not thousands; the byte cap alone admits over a million compact
+// objects, each a Service plus its strings, and every downstream walk is
+// per-element. The count is taken from the raw array before decoding, so an
+// oversized feed costs its bytes once and nothing per element.
+const maxServices = 1000
 
 // ErrAuth means the key was rejected.
 var ErrAuth = errors.New("API key rejected")
@@ -80,14 +88,14 @@ type Access struct {
 
 // Usage is the provider's own accounting of a service.
 type Usage struct {
-	TrackedSince   string `json:"tracked_since"`
-	SentBytes      int64  `json:"sent_bytes"`
-	ReceivedBytes  int64  `json:"received_bytes"`
-	CPUHours       int64  `json:"cpu_hours"`
-	CPUSince       string `json:"cpu_since"`
-	DiskUsedBytes  int64  `json:"disk_used_bytes"`
-	DiskQuotaBytes int64  `json:"disk_quota_bytes"`
-	Torrents       int64  `json:"torrents"`
+	TrackedSince   string   `json:"tracked_since"`
+	SentBytes      int64    `json:"sent_bytes"`
+	ReceivedBytes  int64    `json:"received_bytes"`
+	CPUHours       *float64 `json:"cpu_hours"` // sent rounded to one decimal, or null
+	CPUSince       string   `json:"cpu_since"`
+	DiskUsedBytes  int64    `json:"disk_used_bytes"`
+	DiskQuotaBytes int64    `json:"disk_quota_bytes"`
+	Torrents       int64    `json:"torrents"`
 }
 
 // Amount decodes a money value sent as a string ("11.94", "€11.94",
@@ -235,13 +243,80 @@ func IsActive(status string) bool {
 	return strings.EqualFold(strings.TrimSpace(status), "active")
 }
 
-// Parse decodes a feed body.
+// Parse decodes a feed body. A syntactically valid JSON object that is not a
+// feed (an error envelope, `{}` from a proxy) must not become an empty account
+// that replaces the last good feed and resolves its renewal alerts: the
+// services member has to be present (an explicit empty list or null is the real
+// "no services"), and an error member is an error. A body over maxBody or
+// listing more than maxServices is refused, wherever it came from.
 func Parse(body []byte) (*Feed, error) {
-	var f Feed
-	if err := json.Unmarshal(body, &f); err != nil {
+	if len(body) > maxBody {
+		return nil, fmt.Errorf("feed larger than %d bytes", maxBody)
+	}
+	var env feedEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
 		return nil, fmt.Errorf("parse feed: %w (%s)", err, firstLine(body))
 	}
-	return &f, nil
+	if len(env.Error) > 0 && string(env.Error) != "null" {
+		return nil, fmt.Errorf("feed reports an error: %s", firstLine(env.Error))
+	}
+	if env.Services == nil {
+		return nil, fmt.Errorf("feed has no services member (%s)", firstLine(body))
+	}
+	if n, err := countArray(env.Services, maxServices); err != nil {
+		return nil, fmt.Errorf("parse feed: services: %w", err)
+	} else if n > maxServices {
+		return nil, fmt.Errorf("feed lists more than %d services; refusing it", maxServices)
+	}
+	f := &Feed{ClientID: env.ClientID, GeneratedAt: env.GeneratedAt, Currency: env.Currency}
+	if string(env.Services) != "null" {
+		if err := json.Unmarshal(env.Services, &f.Services); err != nil {
+			return nil, fmt.Errorf("parse feed: services: %w (%s)", err, firstLine(env.Services))
+		}
+	}
+	return f, nil
+}
+
+// feedEnvelope is Feed with its services left undecoded. The count is taken
+// from, and the services then decoded from, this one value: the decoder matches
+// member names without regard to case and keeps the last of duplicate names, so
+// a count read off one spelling of the member and a decode of the whole body
+// again could settle on different arrays. Absent and null differ: nil, and the
+// four bytes.
+type feedEnvelope struct {
+	ClientID    int64           `json:"client_id"`
+	GeneratedAt string          `json:"generated_at"`
+	Currency    string          `json:"currency"`
+	Services    json.RawMessage `json:"services"`
+	Error       json.RawMessage `json:"error"`
+}
+
+// countArray counts the elements of a JSON array (null counts as empty)
+// without decoding them into values, stopping at limit+1.
+func countArray(raw json.RawMessage, limit int) (int, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return 0, err
+	}
+	if tok == nil {
+		return 0, nil
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return 0, errors.New("not an array")
+	}
+	n := 0
+	for dec.More() {
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return n, err
+		}
+		n++
+		if n > limit {
+			return n, nil
+		}
+	}
+	return n, nil
 }
 
 // Fetch downloads and parses the feed with the given key. An empty url uses

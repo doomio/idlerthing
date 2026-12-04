@@ -88,6 +88,86 @@ func TestParseHTMLBody(t *testing.T) {
 	}
 }
 
+// The feed sends cpu_hours with one decimal, and any usage counter may be
+// null; neither may reject the feed and with it every service on the account.
+func TestParseUsage(t *testing.T) {
+	f, err := Parse([]byte(`{"services":[{"id":1,"seedbox":{"username":"a","usage":{"cpu_hours":3.4,"torrents":2}}}]}`))
+	if err != nil {
+		t.Fatalf("fractional cpu_hours must decode: %v", err)
+	}
+	if u := f.Services[0].Seedbox.Usage; u.CPUHours == nil || *u.CPUHours != 3.4 || u.Torrents != 2 {
+		t.Fatalf("bad usage: %+v", u)
+	}
+	f, err = Parse([]byte(`{"services":[{"id":1,"seedbox":{"username":"a","usage":{"cpu_hours":null,"received_bytes":null,"disk_quota_bytes":null,"torrents":null}}}]}`))
+	if err != nil {
+		t.Fatalf("null usage counters must decode: %v", err)
+	}
+	if u := f.Services[0].Seedbox.Usage; u.CPUHours != nil || u.ReceivedBytes != 0 || u.DiskQuotaBytes != 0 || u.Torrents != 0 {
+		t.Fatalf("bad usage: %+v", u)
+	}
+}
+
+// A syntactically valid object that is not a feed must not become an empty
+// account: Sync replaces the cached fleet with whatever it parses, so an error
+// envelope or a proxy's `{}` would erase the fleet and resolve its alerts.
+func TestParseRefusesNonFeeds(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"error envelope", `{"error":"quota exceeded","client_id":1}`},
+		{"error beside services", `{"error":"down","services":[{}]}`},
+		{"empty object", `{}`},
+		{"no services member", `{"client_id":1,"currency":"EUR"}`},
+	}
+	for _, c := range cases {
+		if _, err := Parse([]byte(c.body)); err == nil {
+			t.Fatalf("%s: must be an error, not an empty feed", c.name)
+		}
+	}
+	// An explicit empty list is the real "no services" and must parse.
+	if f, err := Parse([]byte(`{"client_id":1,"services":[]}`)); err != nil || len(f.Services) != 0 {
+		t.Fatalf("empty services list: %v (%+v)", err, f)
+	}
+	if f, err := Parse([]byte(`{"services":null}`)); err != nil || len(f.Services) != 0 {
+		t.Fatalf("null services: %v", err)
+	}
+}
+
+func TestParseRefusesOversizeAndTooManyServices(t *testing.T) {
+	big := []byte(`{"services":[` + strings.Repeat(" ", maxBody) + `]}`)
+	if _, err := Parse(big); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("oversize body: %v", err)
+	}
+	feed := func(n int) []byte {
+		return []byte(`{"client_id":1,"currency":"EUR","services":[` + strings.TrimSuffix(strings.Repeat("{},", n), ",") + `]}`)
+	}
+	if f, err := Parse(feed(maxServices)); err != nil || len(f.Services) != maxServices {
+		t.Fatalf("%d services: %v", maxServices, err)
+	}
+	if _, err := Parse(feed(maxServices + 1)); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("%d services: %v", maxServices+1, err)
+	}
+	if _, err := Parse([]byte(`{"services":{"a":1}}`)); err == nil {
+		t.Fatal("an object where the array goes must be an error")
+	}
+	if _, err := Parse([]byte(`{"services":[{},`)); err == nil {
+		t.Fatal("a cut array must be an error")
+	}
+	// The decoder matches names without regard to case and keeps the last
+	// duplicate: the count and the decode must see the same array.
+	many := strings.TrimSuffix(strings.Repeat("{},", maxServices+1), ",")
+	if _, err := Parse([]byte(`{"services":[],"Services":[` + many + `]}`)); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("mixed-case duplicate: %v", err)
+	}
+	if f, err := Parse([]byte(`{"Services":[{}]}`)); err != nil || len(f.Services) != 1 {
+		t.Fatalf("a capitalised member alone is the member: %v", err)
+	}
+	// An oversized array followed by an empty duplicate: the empty one is the
+	// member, and the big one costs its bytes once, not a Service each.
+	dup := []byte(`{"services":[` + strings.TrimSuffix(strings.Repeat("{},", 200000), ",") + `],"services":[]}`)
+	if f, err := Parse(dup); err != nil || len(f.Services) != 0 {
+		t.Fatalf("duplicate member: %v (%d services)", err, len(f.Services))
+	}
+}
+
 func TestAmountParsing(t *testing.T) {
 	// Quoted and bare values, plus separators in both conventions.
 	cases := []struct {

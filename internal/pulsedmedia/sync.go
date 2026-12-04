@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	neturl "net/url"
 	"strconv"
 	"time"
@@ -110,13 +111,21 @@ func Sync(ctx context.Context, db *sql.DB, providerID int64, key, url string, no
 			TrackedSince:     usageField(s, func(u *Usage) string { return u.TrackedSince }),
 			SentBytes:        usageField(s, func(u *Usage) int64 { return u.SentBytes }),
 			ReceivedBytes:    usageField(s, func(u *Usage) int64 { return u.ReceivedBytes }),
-			CPUHours:         usageField(s, func(u *Usage) int64 { return u.CPUHours }),
-			CPUSince:         usageField(s, func(u *Usage) string { return u.CPUSince }),
-			DiskUsedBytes:    usageField(s, func(u *Usage) int64 { return u.DiskUsedBytes }),
-			DiskQuotaBytes:   quota,
-			Torrents:         usageField(s, func(u *Usage) int64 { return u.Torrents }),
-			GeneratedAt:      feed.GeneratedAt,
-			SyncedAt:         stamp,
+			CPUHours: usageField(s, func(u *Usage) int64 {
+				// The feed sends cpu_hours with one decimal; pm_services stores an
+				// INTEGER column, so the tenths are rounded away rather than
+				// carried through a schema change.
+				if u.CPUHours == nil {
+					return 0
+				}
+				return int64(math.Round(*u.CPUHours))
+			}),
+			CPUSince:       usageField(s, func(u *Usage) string { return u.CPUSince }),
+			DiskUsedBytes:  usageField(s, func(u *Usage) int64 { return u.DiskUsedBytes }),
+			DiskQuotaBytes: quota,
+			Torrents:       usageField(s, func(u *Usage) int64 { return u.Torrents }),
+			GeneratedAt:    feed.GeneratedAt,
+			SyncedAt:       stamp,
 		})
 	}
 	byService := make(map[int64]model.PMService, len(cached))
