@@ -57,6 +57,7 @@ type Server struct {
 	limit      *rateLimiter
 	emailLimit *rateLimiter
 	blockLog   *rateLimiter // throttles the 'rate-limited' journal line
+	knownLimit *rateLimiter // budget for knownIPs sources while limit is saturated (see allowSource)
 	pingLimit  *rateLimiter
 	knownIPs   *knownIPs // sources that have authenticated before (see handleLoginPost)
 	servers    *model.ServerStore
@@ -71,6 +72,7 @@ type Server struct {
 	livemon    liveMonCache
 
 	publicCache     publicCacheEntry
+	oidc            *oidcLogin
 	behindTLSProxy  bool
 	allowHTTPIngest bool           // IDLER_BEHIND_TLS_PROXY
 	baseURL         string         // IDLER_BASE_URL ("" = derive from request)
@@ -79,7 +81,8 @@ type Server struct {
 	// pmapiURL overrides the PulsedMedia feed endpoint (IDLER_PMAPI_URL).
 	// Empty uses the built-in URL; tests point it at a mock server.
 	pmapiURL string
-	sshPoll  func(context.Context, *model.Seedbox) (string, error)
+	sshPoll  func(context.Context, *model.Seedbox) (sshPollResult, error)
+	qbtPoll  func(context.Context, *model.Seedbox) (string, error)
 
 	// pmSyncing serialises fleet syncs so a burst of clicks cannot launch
 	// several fetches at once (the provider rate-limits by key). Per-Server
@@ -116,17 +119,19 @@ func New(db *sql.DB) (*Server, error) {
 		limit:      newRateLimiter(10, time.Minute),
 		emailLimit: newRateLimiter(10, time.Minute),
 		// One line per source per window (see Server.logBlocked).
-		blockLog:  newRateLimiter(1, time.Minute),
-		pingLimit: newRateLimiter(10, time.Minute),
-		knownIPs:  newKnownIPs(64),
-		servers:   &model.ServerStore{DB: db},
-		catalogs:  &model.CatalogStore{DB: db},
-		pricings:  &model.PricingStore{DB: db},
-		rates:     pricing.NewRates(),
-		dash:      &dashboardCache{},
-		secret:    secret,
-		prom:      &promCache{},
-		sshPoll:   pollSeedboxLoad,
+		blockLog:   newRateLimiter(1, time.Minute),
+		knownLimit: newRateLimiter(10, time.Minute),
+		pingLimit:  newRateLimiter(10, time.Minute),
+		knownIPs:   newKnownIPs(64),
+		servers:    &model.ServerStore{DB: db},
+		catalogs:   &model.CatalogStore{DB: db},
+		pricings:   &model.PricingStore{DB: db},
+		rates:      pricing.NewRates(),
+		dash:       &dashboardCache{},
+		secret:     secret,
+		prom:       &promCache{},
+		sshPoll:    pollSeedboxLoad,
+		qbtPoll:    pollQBT,
 	}, nil
 }
 
@@ -164,6 +169,11 @@ func (s *Server) SetBaseURL(u string) {
 	u = strings.TrimRight(u, "/")
 	if strings.Contains(u, "'") ||
 		!(strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")) {
+		if u != "" {
+			// Silently falling back to the request Host would let a
+			// misconfiguration go unnoticed; say so once at startup.
+			slog.Warn("IDLER_BASE_URL ignored: must be an http(s) URL without quotes", "value", u)
+		}
 		u = ""
 	}
 	s.baseURL = u
@@ -199,6 +209,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /login", s.handleLoginGet)
 	mux.HandleFunc("POST /login", s.handleLoginPost)
+	mux.HandleFunc("GET /auth/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
 
 	// Protected routes (session required, CSRF enforced on unsafe methods).
 	mux.Handle("GET /{$}", s.protect(http.HandlerFunc(s.handleDashboard)))
@@ -258,6 +270,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /seedboxes/fleet", s.protect(http.HandlerFunc(s.handleSeedboxFleet)))
 	mux.Handle("POST /seedboxes/fleet/sync", s.protect(http.HandlerFunc(s.handleSeedboxFleetSync)))
 	mux.Handle("POST /seedboxes/{id}/poll", s.protect(http.HandlerFunc(s.handleSeedboxPoll)))
+	mux.Handle("POST /seedboxes/{id}/poll-qbt", s.protect(http.HandlerFunc(s.handleQBTPoll)))
 	mux.Handle("GET /seedboxes/new", s.protect(http.HandlerFunc(s.handleSeedboxNew)))
 	mux.Handle("POST /seedboxes", s.protect(http.HandlerFunc(s.handleSeedboxCreate)))
 	mux.Handle("GET /seedboxes/{id}", s.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handleSectionDetail(w, r, seedboxSec) })))
@@ -304,6 +317,7 @@ func (s *Server) Handler() http.Handler {
 	// Settings.
 	mux.Handle("GET /settings", s.protect(http.HandlerFunc(s.handleSettingsGet)))
 	mux.Handle("POST /settings", s.protect(http.HandlerFunc(s.handleSettingsUpdate)))
+	mux.Handle("POST /settings/import", s.protect(http.HandlerFunc(s.handleSettingsImport)))
 	mux.Handle("POST /settings/account", s.protect(http.HandlerFunc(s.handleSettingsAccount)))
 	mux.Handle("POST /settings/prometheus/test", s.protect(http.HandlerFunc(s.handlePrometheusTest)))
 

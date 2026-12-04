@@ -40,7 +40,7 @@ type flash struct {
 }
 
 // assetVersion busts the immutable static-asset cache when assets change.
-const assetVersion = "23"
+const assetVersion = "28"
 
 // pageData is the root template context for full-page renders.
 type pageData struct {
@@ -52,6 +52,7 @@ type pageData struct {
 	Counts    Counts
 	Flash     *flash
 	Error     string // login page error
+	OIDC      bool
 	AssetV    string
 	AccentC   string // accent color without '#', fingerprint for accent.css
 	Compact   bool
@@ -200,6 +201,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, csrfToken, 
 		Theme:     s.currentTheme(r),
 		CSRFToken: csrfToken,
 		Error:     errMsg,
+		OIDC:      s.oidc != nil,
 	})
 }
 
