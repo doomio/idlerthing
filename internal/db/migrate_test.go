@@ -689,18 +689,18 @@ func TestMigrateNoSnapshotForFreshDB(t *testing.T) {
 	}
 }
 
-// 0014 clears geekbench "urls" that are not http(s) links (yabs.sh's
+// 0026 clears geekbench "urls" that are not http(s) links (yabs.sh's
 // "Local (--no-upload)" placeholder) without deleting a run or rewriting a
 // link, and it decides "is a link" exactly as yabs.ResultURL does — the rule
 // ingest and backup restore use — so an upgraded database and a restored
 // backup of it end up with the same links.
-func TestMigration0014GbURLPlaceholder(t *testing.T) {
+func TestMigration0026GbURLPlaceholder(t *testing.T) {
 	db, err := Open(openTemp(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	migrateTo(t, db, 13)
+	migrateTo(t, db, 25)
 
 	if _, err := db.Exec("INSERT INTO servers (hostname, server_type, active) VALUES ('m14', 1, 1)"); err != nil {
 		t.Fatal(err)
@@ -742,7 +742,7 @@ func TestMigration0014GbURLPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := appliedDiff(t, applied, 13); diff != "" {
+	if diff := appliedDiff(t, applied, 25); diff != "" {
 		t.Fatal(diff)
 	}
 
@@ -777,9 +777,9 @@ func TestMigration0014GbURLPlaceholder(t *testing.T) {
 	}
 }
 
-// 0015 adds the raw-payload side table: one row per run at most, removed
+// 0027 adds the raw-payload side table: one row per run at most, removed
 // with its run.
-func TestMigration0015YABSPayload(t *testing.T) {
+func TestMigration0027YABSPayload(t *testing.T) {
 	db, err := Open(openTemp(t))
 	if err != nil {
 		t.Fatal(err)
@@ -814,15 +814,15 @@ func TestMigration0015YABSPayload(t *testing.T) {
 	}
 }
 
-// 0016 turns the 0s that meant "not measured" into NULL and leaves real
+// 0028 turns the 0s that meant "not measured" into NULL and leaves real
 // measurements, and the rows themselves, alone.
-func TestMigration0016UnmeasuredNull(t *testing.T) {
+func TestMigration0028UnmeasuredNull(t *testing.T) {
 	db, err := Open(openTemp(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	migrateTo(t, db, 15)
+	migrateTo(t, db, 27)
 
 	for _, q := range []string{
 		"INSERT INTO servers (hostname, server_type, active) VALUES ('m16', 1, 1)",
@@ -840,7 +840,7 @@ func TestMigration0016UnmeasuredNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := appliedDiff(t, applied, 15); diff != "" {
+	if diff := appliedDiff(t, applied, 27); diff != "" {
 		t.Fatal(diff)
 	}
 
@@ -861,16 +861,16 @@ func TestMigration0016UnmeasuredNull(t *testing.T) {
 	}
 }
 
-// 0017 adds keep (on for existing servers) and backfills the initial price
+// 0029 adds keep (on for existing servers) and backfills the initial price
 // from each server's ACTIVE pricing; unpriced servers and inactive (import
 // history) pricing leave it NULL.
-func TestMigration0017KeepAndInitialPriceBackfill(t *testing.T) {
+func TestMigration0029KeepAndInitialPriceBackfill(t *testing.T) {
 	db, err := Open(openTemp(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	migrateTo(t, db, 16)
+	migrateTo(t, db, 28)
 
 	for _, q := range []string{
 		"INSERT INTO servers (hostname, server_type, active) VALUES ('priced', 1, 1)",
@@ -889,7 +889,7 @@ func TestMigration0017KeepAndInitialPriceBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := appliedDiff(t, applied, 16); diff != "" {
+	if diff := appliedDiff(t, applied, 28); diff != "" {
 		t.Fatal(diff)
 	}
 

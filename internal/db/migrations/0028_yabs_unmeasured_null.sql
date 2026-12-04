@@ -14,7 +14,7 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- 0016_yabs_unmeasured_null.sql — a speed that was not measured is NULL.
+-- 0028_yabs_unmeasured_null.sql — a speed that was not measured is NULL.
 --
 -- yabs.sh reports "busy" when an iperf endpoint refuses a run, and the parser
 -- turns anything it cannot read into 0. Stored as 0, an unmeasured result is

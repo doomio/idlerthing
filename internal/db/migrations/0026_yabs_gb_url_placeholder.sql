@@ -15,7 +15,7 @@
 -- along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 
--- 0014_yabs_gb_url_placeholder.sql — clear non-URL geekbench "links".
+-- 0026_yabs_gb_url_placeholder.sql — clear non-URL geekbench "links".
 --
 -- yabs.sh writes a placeholder into the geekbench url field when there is no
 -- result page ("Local (--no-upload)" under --no-upload), and ingest used to

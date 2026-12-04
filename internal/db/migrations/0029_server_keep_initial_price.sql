@@ -14,7 +14,7 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- 0017_server_keep_initial_price.sql — per-server "keep" flag and initial price.
+-- 0029_server_keep_initial_price.sql — per-server "keep" flag and initial price.
 --
 -- keep: whether the server is being kept past its next renewal (defaults on).
 -- initial_price / initial_term / initial_currency: what the server cost at

@@ -14,7 +14,7 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with this program. If not, see <https://www.gnu.org/licenses/>.
 
--- 0015_yabs_payload.sql — keep the raw yabs.sh JSON for each run.
+-- 0027_yabs_payload.sql — keep the raw yabs.sh JSON for each run.
 --
 -- Ingest parses a payload into the yabs/yabs_disk_speed/yabs_network_speed
 -- columns and, until now, kept only its SHA-256. Anything the parser did not
