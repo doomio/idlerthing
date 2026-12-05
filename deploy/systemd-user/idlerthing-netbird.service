@@ -1,0 +1,8 @@
+[Unit]
+Description=Relay private NetBird idlerthing traffic to loopback
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8180
+NoNewPrivileges=yes

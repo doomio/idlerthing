@@ -1,0 +1,9 @@
+[Unit]
+Description=Private NetBird socket for idlerthing
+[Socket]
+ListenStream=100.86.12.86:8180
+ListenStream=[fde7:efc1:6a69:13a9:fb9a:d58d:76b5:7c79]:8180
+FreeBind=true
+NoDelay=true
+[Install]
+WantedBy=sockets.target

@@ -50,6 +50,30 @@ save() { printf 'fails=%s\nlast=%s\ncount=%s\ncount_since=%s\nlast_alarm=%s\n' \
 # hour boundary resets the churn budget
 if [ $(( now - count_since )) -ge 3600 ]; then count=0; count_since=$now; fi
 
+# --- signal 0: keep the NetBird relay socket bound to wt0's live addresses.
+#     FreeBind=true covers late assignment at boot; when NetBird later hands out
+#     a different address, rewrite the socket unit and rebind (proxyd service is
+#     stopped first — socket activation refuses to restart while it holds FDs).
+#     Only in tick/drill modes; check never mutates.
+if [ "$MODE" != check ]; then
+  nb_v4=$(ip -4 -o addr show wt0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
+  nb_v6=$(ip -6 -o addr show wt0 2>/dev/null | grep -v "scope link" | awk '{print $4}' | cut -d/ -f1 | head -1)
+  sockfile="$HOME/.config/systemd/user/idlerthing-netbird.socket"
+  if [ -n "$nb_v4" ] && [ -f "$sockfile" ]; then
+    if ! grep -Fqx "ListenStream=$nb_v4:8180" "$sockfile" || ! grep -Fqx "ListenStream=[$nb_v6]:8180" "$sockfile"; then
+      log "ACTION: rebinding idlerthing-netbird.socket to wt0 $nb_v4 / $nb_v6"
+      awk -v v4="$nb_v4" -v v6="$nb_v6" '
+        /^ListenStream=/ { if (!seen++) { print "ListenStream=" v4 ":8180"; print "ListenStream=[" v6 "]:8180" }; next }
+        { print }' "$sockfile" > "$sockfile.tmp" && mv "$sockfile.tmp" "$sockfile"
+      systemctl --user daemon-reload
+      systemctl --user stop idlerthing-netbird.service 2>/dev/null || true
+      systemctl --user restart idlerthing-netbird.socket || log "WARN: netbird socket rebind failed"
+    fi
+  fi
+  systemctl --user is-active --quiet idlerthing-netbird.socket || \
+    { log "ACTION: starting inactive idlerthing-netbird.socket"; systemctl --user start idlerthing-netbird.socket || log "WARN: netbird socket start failed"; }
+fi
+
 # --- signal 1: application liveness (host-side curl; the app image has no curl)
 app_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:8180/login" 2>/dev/null || echo 000)
 case "$app_code" in
@@ -59,7 +83,10 @@ esac
 
 # --- signal 2: the app's own view of DNS. exec into the running container so this
 #     measures exactly what the application sees and starts no new container.
-if podman exec idler-app-vpn timeout 8 getent hosts "$FEED_HOST" >/dev/null 2>&1; then
+#     Two samples with a 15s budget each; the tick fails only if BOTH fail, so
+#     the provider path's scattered loss does not manufacture restart churn.
+dns_probe() { podman exec idler-app-vpn timeout 15 getent hosts "$FEED_HOST" >/dev/null 2>&1; }
+if dns_probe && dns_probe; then
   dns_app=ok
 else
   dns_app=fail
