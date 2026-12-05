@@ -75,10 +75,13 @@ if [ "$MODE" != check ]; then
 fi
 
 # --- signal 1: application liveness (host-side curl; the app image has no curl)
-app_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:8180/login" 2>/dev/null || echo 000)
+#     curl's -w write-out prints 000 on connect failure, so no `|| echo` fallback:
+#     an appended second 000 made a two-line value that fell through to app=up
+#     and silently disabled the APP-down restart path (found by 2026-12-05 drill).
+app_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "http://127.0.0.1:8180/login" 2>/dev/null)
 case "$app_code" in
-  000) app=down ;;
-  *)   app=up   ;;          # 200 or 401 both prove the process is answering
+  000|"") app=down ;;
+  *)      app=up   ;;      # 200 or 401 both prove the process is answering
 esac
 
 # --- signal 2: the app's own view of DNS. exec into the running container so this
