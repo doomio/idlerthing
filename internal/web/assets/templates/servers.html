@@ -55,12 +55,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 <div class="list-controls">
   <div class="tabs">
-    {{/* Tabs navigate fully: an htmx swap would replace only the table,
-         leaving the active-pill highlight and the search box below it
-         pointing at the old status. */}}
-    <a class="pill{{if eq $v.Status "active"}} active{{end}}" href="{{$v.StatusLink "active"}}">Active ({{$v.ActiveCount}})</a>
-    <a class="pill{{if eq $v.Status "inactive"}} active{{end}}" href="{{$v.StatusLink "inactive"}}">Inactive ({{$v.InactiveCount}})</a>
-    <a class="pill{{if eq $v.Status "all"}} active{{end}}" href="{{$v.StatusLink "all"}}">All</a>
+    <a class="pill{{if eq $v.Status "active"}} active{{end}}" href="{{$v.StatusLink "active"}}"
+       hx-get="{{$v.StatusLink "active"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Active ({{$v.ActiveCount}})</a>
+    <a class="pill{{if eq $v.Status "inactive"}} active{{end}}" href="{{$v.StatusLink "inactive"}}"
+       hx-get="{{$v.StatusLink "inactive"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Inactive ({{$v.InactiveCount}})</a>
+    <a class="pill{{if eq $v.Status "all"}} active{{end}}" href="{{$v.StatusLink "all"}}"
+       hx-get="{{$v.StatusLink "all"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">All</a>
     <form method="post" action="/prefs/short-hostnames" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <button type="submit" class="pill{{if $v.ShortHostnames}} active{{end}}"
@@ -68,17 +68,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
     </form>
   </div>
   <div class="controls-right">
-    {{/* The GET form is both the no-JS path and htmx's parameter source:
-         status rides in the hidden field, q in this input, and sort/dir
-         resolve server-side from the saved pref — so a table swap can
-         never leave a stale parameter baked into the toolbar. */}}
-    <form class="search-form" method="get" action="/servers">
-      <input type="hidden" name="status" value="{{$v.Status}}">
-      <input type="search" name="q" value="{{$v.Q}}" aria-label="Search servers" placeholder="Search hostname, model, provider, OS…"
-             class="search-input"
-             hx-get="/servers"
-             hx-trigger="keyup changed delay:300ms" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">
-    </form>
+    <input type="search" name="q" value="{{$v.Q}}" aria-label="Search servers" placeholder="Search hostname, model, provider, OS…"
+           class="search-input"
+           hx-get="/servers?status={{$v.Status}}&sort={{$v.Sort}}&dir={{$v.Dir}}"
+           hx-trigger="keyup changed delay:300ms" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">
     <details class="col-chooser">
       <summary class="btn">Columns {{$v.VisibleCount}}/{{$v.TotalCount}}</summary>
       <form method="post" action="/prefs/servers-cols" class="chooser-panel">
@@ -115,24 +108,24 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
       {{if $v.Col "type"}}<th class="{{$v.SortClass "type"}}"><a href="{{$v.SortLink "type"}}" hx-get="{{$v.SortLink "type"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Type <span class="arrow">{{$v.SortArrow "type"}}</span></a></th>{{end}}
       {{if $v.Col "os"}}<th class="{{$v.SortClass "os"}}"><a href="{{$v.SortLink "os"}}" hx-get="{{$v.SortLink "os"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">OS <span class="arrow">{{$v.SortArrow "os"}}</span></a></th>{{end}}
       {{if $v.Col "cpu"}}<th class="{{$v.SortClass "cpu"}}"><a href="{{$v.SortLink "cpu"}}" hx-get="{{$v.SortLink "cpu"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">CPU <span class="arrow">{{$v.SortArrow "cpu"}}</span></a></th>{{end}}
-      {{if $v.Col "cpu_model"}}<th>CPU Model</th>{{end}}
+      {{if $v.Col "cpu_model"}}<th class="{{$v.SortClass "cpu_model"}}"><a href="{{$v.SortLink "cpu_model"}}" hx-get="{{$v.SortLink "cpu_model"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">CPU Model <span class="arrow">{{$v.SortArrow "cpu_model"}}</span></a></th>{{end}}
       {{if $v.Col "ram"}}<th class="{{$v.SortClass "ram"}}"><a href="{{$v.SortLink "ram"}}" hx-get="{{$v.SortLink "ram"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">RAM <span class="arrow">{{$v.SortArrow "ram"}}</span></a></th>{{end}}
       {{if $v.Col "disk"}}<th class="{{$v.SortClass "disk"}}"><a href="{{$v.SortLink "disk"}}" hx-get="{{$v.SortLink "disk"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Disk <span class="arrow">{{$v.SortArrow "disk"}}</span></a></th>{{end}}
       {{if $v.Col "bw"}}<th class="{{$v.SortClass "bw"}}"><a href="{{$v.SortLink "bw"}}" hx-get="{{$v.SortLink "bw"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">BW <span class="arrow">{{$v.SortArrow "bw"}}</span></a></th>{{end}}
-      {{if $v.Col "link_speed"}}<th>Link Speed</th>{{end}}
-      {{if $v.Col "net"}}<th>Net</th>{{end}}
+      {{if $v.Col "link_speed"}}<th class="{{$v.SortClass "link_speed"}}"><a href="{{$v.SortLink "link_speed"}}" hx-get="{{$v.SortLink "link_speed"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Link Speed <span class="arrow">{{$v.SortArrow "link_speed"}}</span></a></th>{{end}}
+      {{if $v.Col "net"}}<th class="{{$v.SortClass "net"}}"><a href="{{$v.SortLink "net"}}" hx-get="{{$v.SortLink "net"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Net <span class="arrow">{{$v.SortArrow "net"}}</span></a></th>{{end}}
       {{if $v.Col "location"}}<th class="{{$v.SortClass "location"}}"><a href="{{$v.SortLink "location"}}" hx-get="{{$v.SortLink "location"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Location <span class="arrow">{{$v.SortArrow "location"}}</span></a></th>{{end}}
       {{if $v.Col "provider"}}<th class="{{$v.SortClass "provider"}}"><a href="{{$v.SortLink "provider"}}" hx-get="{{$v.SortLink "provider"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Provider <span class="arrow">{{$v.SortArrow "provider"}}</span></a></th>{{end}}
       {{if $v.Col "price"}}<th class="{{$v.SortClass "price"}}"><a href="{{$v.SortLink "price"}}" hx-get="{{$v.SortLink "price"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Price <span class="arrow">{{$v.SortArrow "price"}}</span></a></th>{{end}}
       {{if $v.Col "price_yr"}}<th class="{{$v.SortClass "price_yr"}}"><a href="{{$v.SortLink "price_yr"}}" hx-get="{{$v.SortLink "price_yr"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Price/YR (USD) <span class="arrow">{{$v.SortArrow "price_yr"}}</span></a></th>{{end}}
       {{if $v.Col "initial_price"}}<th class="{{$v.SortClass "initial_price"}}"><a href="{{$v.SortLink "initial_price"}}" hx-get="{{$v.SortLink "initial_price"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Initial Price <span class="arrow">{{$v.SortArrow "initial_price"}}</span></a></th>{{end}}
       {{if $v.Col "due"}}<th class="{{$v.SortClass "due"}}"><a href="{{$v.SortLink "due"}}" hx-get="{{$v.SortLink "due"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Due <span class="arrow">{{$v.SortArrow "due"}}</span></a></th>{{end}}
-      {{if $v.Col "since"}}<th>Since</th>{{end}}
-      {{if $v.Col "uptime"}}<th>Uptime</th>{{end}}
-      {{if $v.Col "active"}}<th>Active</th>{{end}}
-      {{if $v.Col "promo"}}<th>Promo</th>{{end}}
-      {{if $v.Col "public"}}<th>Public</th>{{end}}
-      {{if $v.Col "transferable"}}<th>Transferable</th>{{end}}
+      {{if $v.Col "since"}}<th class="{{$v.SortClass "since"}}"><a href="{{$v.SortLink "since"}}" hx-get="{{$v.SortLink "since"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Since <span class="arrow">{{$v.SortArrow "since"}}</span></a></th>{{end}}
+      {{if $v.Col "uptime"}}<th class="{{$v.SortClass "uptime"}}"><a href="{{$v.SortLink "uptime"}}" hx-get="{{$v.SortLink "uptime"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Uptime <span class="arrow">{{$v.SortArrow "uptime"}}</span></a></th>{{end}}
+      {{if $v.Col "active"}}<th class="{{$v.SortClass "active"}}"><a href="{{$v.SortLink "active"}}" hx-get="{{$v.SortLink "active"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Active <span class="arrow">{{$v.SortArrow "active"}}</span></a></th>{{end}}
+      {{if $v.Col "promo"}}<th class="{{$v.SortClass "promo"}}"><a href="{{$v.SortLink "promo"}}" hx-get="{{$v.SortLink "promo"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Promo <span class="arrow">{{$v.SortArrow "promo"}}</span></a></th>{{end}}
+      {{if $v.Col "public"}}<th class="{{$v.SortClass "public"}}"><a href="{{$v.SortLink "public"}}" hx-get="{{$v.SortLink "public"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Public <span class="arrow">{{$v.SortArrow "public"}}</span></a></th>{{end}}
+      {{if $v.Col "transferable"}}<th class="{{$v.SortClass "transferable"}}"><a href="{{$v.SortLink "transferable"}}" hx-get="{{$v.SortLink "transferable"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Transferable <span class="arrow">{{$v.SortArrow "transferable"}}</span></a></th>{{end}}
       {{if $v.Col "keep"}}<th class="{{$v.SortClass "keep"}}"><a href="{{$v.SortLink "keep"}}" hx-get="{{$v.SortLink "keep"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Keep <span class="arrow">{{$v.SortArrow "keep"}}</span></a></th>{{end}}
       {{if $v.Col "labels"}}<th>Labels</th>{{end}}
       {{if $v.Col "notes"}}<th>Notes</th>{{end}}
@@ -226,13 +219,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
           <span id="ping-srv-{{.ID}}"></span>
           <form class="ping-form" hx-post="/tools/ping" hx-target="#ping-srv-{{.ID}}" hx-swap="innerHTML">
             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-            <input type="hidden" name="host" value="{{.PingHost}}">
-            <button class="icon-btn" type="submit" aria-label="Ping {{.PingHost}}" title="Ping">⇄</button>
+            <input type="hidden" name="host" value="{{.Hostname}}">
+            <button class="icon-btn" type="submit" title="Ping">⇄</button>
           </form>
-          <a class="icon-btn" href="/servers/{{.ID}}/edit" aria-label="Edit {{.Hostname}}" title="Edit">✎</a>
-          <form method="post" action="/js-required" hx-post="/servers/{{.ID}}/delete" hx-confirm="Delete {{.Hostname}}?">
+          <a class="icon-btn" href="/servers/{{.ID}}/edit" title="Edit">✎</a>
+          <form method="post" action="/servers/{{.ID}}/delete" hx-post="/servers/{{.ID}}/delete" hx-confirm="Delete {{.Hostname}}?">
             <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-            <button class="icon-btn danger" type="submit" aria-label="Delete {{.Hostname}}" title="Delete">🗑</button>
+            <button class="icon-btn danger" type="submit" title="Delete">🗑</button>
           </form>
         </div>
       </td>

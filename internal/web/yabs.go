@@ -277,53 +277,10 @@ func (s *Server) storeYABSRun(ctx context.Context, serverID int64, body []byte) 
 
 // ---------- Views ----------
 
-// handleYABSIndex renders GET /yabs (all runs).
-func (s *Server) handleYABSIndex(w http.ResponseWriter, r *http.Request) {
-	items, err := (&model.YABSStore{DB: s.db}).ListAll(r.Context())
-	if err != nil {
-		http.Error(w, errMsgServerErr, http.StatusInternalServerError)
-		return
-	}
-	data := s.newPageData(w, r, "YABS", "yabs")
-	data.Data = yabsIndexView{Rows: yabsRows(items), AddURL: routeYABSNew}
-	s.render(w, r, "yabs", data)
-}
-
-// handleServerYABS renders GET /servers/{id}/yabs (runs for one server).
-func (s *Server) handleServerYABS(w http.ResponseWriter, r *http.Request) {
-	serverID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	srv, _, _, err := s.servers.Get(r.Context(), serverID)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		http.Error(w, errMsgServerErr, http.StatusInternalServerError)
-		return
-	}
-	items, err := (&model.YABSStore{DB: s.db}).ListFor(r.Context(), serverID)
-	if err != nil {
-		http.Error(w, errMsgServerErr, http.StatusInternalServerError)
-		return
-	}
-	data := s.newPageData(w, r, "YABS · "+srv.Hostname, "yabs")
-	data.Data = yabsIndexView{
-		Rows:       yabsRows(items),
-		ServerName: srv.Hostname,
-		AddURL:     serverYABSURL(serverID) + "/new",
-	}
-	s.render(w, r, "yabs", data)
-}
-
-// yabsIndexView is the payload for yabs list pages.
+// yabsIndexView is the payload for the all-servers run list.
 type yabsIndexView struct {
-	Rows       []yabsRow
-	ServerName string // set on per-server pages
-	AddURL     string // the add-run page for this list's scope
+	Rows   []yabsRow
+	AddURL string
 }
 
 // routeYABSNew is the add-run entry point that asks which server.
@@ -511,7 +468,6 @@ type yabsRow struct {
 	GbMulti    string
 }
 
-// yabsRows converts YABS list items into display rows.
 func yabsRows(items []model.YABSListItem) []yabsRow {
 	var rows []yabsRow
 	for _, it := range items {
@@ -547,7 +503,7 @@ func (s *Server) handleServerYABSDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	y, disks, network, err := (&model.YABSStore{DB: s.db}).Get(r.Context(), yabsID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if err == sql.ErrNoRows {
 		http.NotFound(w, r)
 		return
 	}
@@ -595,7 +551,7 @@ func (s *Server) handleServerYABSDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := (&model.YABSStore{DB: s.db}).Delete(r.Context(), serverID, yabsID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if err == sql.ErrNoRows {
 			http.NotFound(w, r)
 			return
 		}
@@ -612,7 +568,6 @@ func (s *Server) handleServerYABSDelete(w http.ResponseWriter, r *http.Request) 
 	http.Redirect(w, r, routeServers+"/"+strconv.FormatInt(serverID, 10)+"/yabs", http.StatusSeeOther)
 }
 
-// sqlNs converts a string to a NullString (invalid when empty).
 func sqlNs(s string) sql.NullString {
 	if s == "" {
 		return sql.NullString{}
@@ -620,7 +575,6 @@ func sqlNs(s string) sql.NullString {
 	return sql.NullString{String: s, Valid: true}
 }
 
-// sqlNi converts an int64 to a NullInt64 (invalid when zero).
 func sqlNi(i int64) sql.NullInt64 {
 	if i == 0 {
 		return sql.NullInt64{}
@@ -628,7 +582,6 @@ func sqlNi(i int64) sql.NullInt64 {
 	return sql.NullInt64{Int64: i, Valid: true}
 }
 
-// niDisplay renders a nullable integer for display ("—" when unset).
 func niDisplay(n sql.NullInt64) string {
 	if !n.Valid {
 		return "—"

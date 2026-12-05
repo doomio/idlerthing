@@ -22,7 +22,8 @@ benchmarks. SQLite storage, no cgo, no external services required.
   with `idlerthing import`, which reads this app's own JSON export, a
   my-idlers JSON dump, or a my-idlers CSV — the format is detected from the
   file, not from its extension.
-- **YABS** — signed ingest URLs for yabs.sh results, run history and views.
+- **YABS** — signed ingest URLs (or paste) for yabs.sh results, a per-server
+  dashboard of its history, and a fleet overview with provider statistics.
 - **PulsedMedia provider** — put a read-only customer-API key on a provider
   and its services sync into a fleet view: disk against quota, traffic,
   CPU-hours, torrents, next renewal and monthly cost, per box and in total.
@@ -94,6 +95,85 @@ The database lands in `/var/lib/idlerthing/data/` (default `IDLER_DB` is
 relative to the unit's `WorkingDirectory`). See the comments in the unit file
 for memory limits, hardening notes, and the `CAP_NET_RAW` caveat for the
 in-app ping tool.
+
+## Docker
+
+Each release also publishes a multi-arch (`linux/amd64`, `linux/arm64`) image
+to `ghcr.io/alteredparadox/idlerthing`, tagged `X.Y.Z`, `X.Y` and `latest`. It
+is the same static binary on Alpine. It runs as uid 10001 and keeps the
+database and the generated YABS secret in the `/var/lib/idlerthing` volume.
+
+[`deploy/docker/docker-compose.yml`](deploy/docker/docker-compose.yml) runs it
+hardened: a read-only root, no capabilities and `no-new-privileges`. The port is
+published on `127.0.0.1:8080` only, for a reverse proxy on the host to front:
+
+```sh
+cd deploy/docker
+docker compose up -d
+docker compose logs idlerthing | grep 'admin password'   # first run only
+```
+
+The image sets `IDLER_ADDR=0.0.0.0:8080` (inside the container) and
+`IDLER_DB=/var/lib/idlerthing/data/idlerthing.db`. Other variables from
+[Configuration](#configuration) go in the compose `environment:` block, or in
+an optional `deploy/docker/idlerthing.env` (mode 0600) for secrets such as
+`IDLER_ADMIN_PASSWORD`. The subcommands work through `exec`:
+
+```sh
+docker compose exec idlerthing idlerthing version
+docker compose exec idlerthing idlerthing passwd     # generates and prints a new password
+docker compose exec -T idlerthing idlerthing passwd < password.txt   # or supply your own
+docker compose exec -T idlerthing idlerthing import /dev/stdin < backup.json
+```
+
+`import` reads the backup from standard input. `docker compose cp` into the
+container fails, because the root filesystem is read-only.
+
+Notes:
+
+- **Behind a proxy is the supported shape.** The compose file sets
+  `IDLER_BEHIND_TLS_PROXY=1`. The host proxy's connections to
+  `127.0.0.1:8080` arrive from the Docker gateway address, so the proxy's
+  `X-Forwarded-For` is the only source of the real client address. In this
+  mode idlerthing trusts the header's **last** address for login rate limiting
+  and fail2ban. That is safe only while the host proxy is the only thing that
+  can reach port 8080. That holds when all three of these are true:
+  - **Docker Engine 28.0 or newer.** Older engines let other hosts on the same
+    L2 segment reach loopback-published ports
+    ([Docker docs](https://docs.docker.com/engine/network/port-publishing/#publishing-ports)).
+    Check with `docker version`, or firewall the port yourself.
+  - **No untrusted containers on idlerthing's network.** Containers on the same
+    network bypass the published port. The compose file's network holds only
+    idlerthing; keep it that way.
+  - **The proxy appends or replaces the final `X-Forwarded-For` entry** with
+    the address it saw. Caddy's `reverse_proxy` does this by default, and so
+    does nginx with
+    `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`.
+
+  To serve plain HTTP on a LAN without a proxy, publish the port on the LAN
+  address and **remove** `IDLER_BEHIND_TLS_PROXY`. Otherwise any client could
+  forge the header, and session cookies would be `Secure`-only over HTTP.
+- **The ping tool works** without `CAP_NET_RAW`. Docker allows unprivileged
+  ICMP sockets by default (`net.ipv4.ping_group_range`), unlike the hardened
+  systemd unit.
+- **fail2ban** stays on the host. The compose file logs to journald with
+  `tag: idlerthing`, which the shared filter matches unchanged. Install
+  [`deploy/docker/fail2ban-jail.local`](deploy/docker/fail2ban-jail.local) in
+  place of the systemd jail (`sudo fail2ban-regex -m CONTAINER_NAME=idlerthing
+  systemd-journal /etc/fail2ban/filter.d/idlerthing.conf` checks it). Its
+  comments cover the `DOCKER-USER` case for a publicly published port.
+  On a host without journald (Docker Desktop, non-systemd distros), delete the
+  compose `logging:` block, because the container won't start with it.
+- **Backups:** the `idlerthing_data` volume holds the whole state. Use the
+  export/import below, or stop the container and copy the volume.
+- **Package visibility:** the release workflow checks that each image tag is
+  anonymously pullable before it cuts the Release. If GHCR ever creates the
+  package as private, the run stops there. Set the package to public once
+  (package settings → Change visibility), then re-run the failed jobs. The
+  re-push is idempotent.
+- **Build locally:** `make docker` builds `idlerthing:local`, stamped with
+  `git describe`. Run it with
+  `IDLERTHING_IMAGE=idlerthing:local docker compose up -d`.
 
 ## Banning brute-force logins (fail2ban)
 
@@ -386,6 +466,58 @@ yet are not lost. Runs ingested before this was added have no raw copy, nor
 does a result that is not valid UTF-8 (it is still parsed and stored). A
 result yabs.sh could not measure — an iperf endpoint reporting `busy` — is
 stored as missing rather than as 0.
+
+### Tracking a server over time
+
+A server's **YABS** page is a dashboard of its run history rather than a
+list:
+
+- Six headline tiles (Geekbench single and multi, disk 4k and 1m, network
+  send and receive) with the latest value, the change against the previous
+  run and against the server's own median, and a trend line.
+- A history table with per-run changes. A value 15% or more below the
+  server's median is flagged **low**; a median is used once there are three
+  runs. Changes under 5% are shown but not coloured — that is ordinary
+  run-to-run noise.
+- A note when the CPU model, core count or RAM differs from the previous run
+  (the host may have been moved to other hardware), and a quieter one for a
+  kernel or distro change.
+- The latest run's disk and network results broken down by block size and
+  by iperf location, each against its own history.
+- Tick two runs to compare them side by side.
+
+Geekbench scores are only compared within one major version; a run made with
+another version, or one that does not record its version, is listed but left
+out of the statistics.
+
+The network tiles show the median across the iperf locations a run actually
+measured, and compare two runs only when they measured the same locations: a
+run in which some were busy is shown but not marked down against the others.
+The per-location breakdown follows each location on its own.
+
+### The fleet overview
+
+**YABS** in the sidebar opens an overview of the active servers:
+
+- **Need a look** — servers whose latest run is 15% or more below their own
+  median, or whose hardware changed since the run before.
+- **Recent runs** — the newest runs across all servers, each against the
+  same server's previous run. **All runs** has the complete list.
+- **Providers** — per provider, the median across its servers of each
+  server's latest run, the median monthly cost, and single-core points per
+  unit of monthly cost. Costs come from each server's active recurring
+  price, in the dashboard currency when a rate is available.
+- **Same CPU, different providers** — CPU models found at two or more
+  providers, each provider's single-core median against the model's.
+- **Servers** — every benchmarked server's latest run, fastest single-core
+  first.
+- **Not benchmarked lately** — active servers with no run in 180 days.
+
+"Latest run" is meant literally: a metric a server's latest run did not
+measure is shown as missing, not carried over from an older run. Fleet
+statistics compare Geekbench scores on the version most servers use; a score
+on another version, or with no version recorded, is listed with a marker
+(`900 · v5`) and left out of the medians.
 
 ## Tech notes
 

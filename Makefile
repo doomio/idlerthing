@@ -4,7 +4,7 @@ BINARY := idlerthing
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 export VERSION
 
-.PHONY: build run test vet help notices notices-check license-headers license-check clean
+.PHONY: build run test vet help notices notices-check license-headers license-check docker clean
 
 # `notices` runs FIRST: THIRD_PARTY_LICENSES.md is embedded into the binary
 # (notices.go), so regenerating it here means what ships always matches what
@@ -51,6 +51,11 @@ license-headers:
 license-check:
 	@./scripts/license-headers.sh --check
 
+# Build the container image as idlerthing:local, stamped with the same
+# VERSION as a native build. Needs only Docker — Go runs inside the image.
+docker:
+	docker build -t idlerthing:local --build-arg VERSION=$${VERSION} .
+
 # Listed last so `make` keeps defaulting to build.
 help:
 	@echo 'idlerthing targets:'
@@ -62,6 +67,7 @@ help:
 	@echo '  notices-check   fail if THIRD_PARTY_LICENSES.md is stale'
 	@echo '  license-headers stamp the AGPL header on files missing it'
 	@echo '  license-check   fail if any first-party source lacks it'
+	@echo '  docker          build the container image'
 	@echo '  clean           remove the built binary'
 
 clean:

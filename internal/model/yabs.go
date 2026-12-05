@@ -350,6 +350,93 @@ func (st *YABSStore) HasPayload(ctx context.Context, id int64) (bool, error) {
 	return n > 0, err
 }
 
+// YABSRun is one run with its speed rows, as the history views need it.
+type YABSRun struct {
+	YABS
+	Disks   []YABSDiskSpeed
+	Network []YABSNetworkSpeed
+}
+
+// History returns every run of one server with its speed rows, in id order
+// (callers order by run time). Three queries regardless of the run count:
+// the per-host views read a server's whole history at once.
+func (st *YABSStore) History(ctx context.Context, serverID int64) ([]YABSRun, error) {
+	return st.history(ctx, " WHERE server_id = ?",
+		" WHERE yabs_id IN (SELECT id FROM yabs WHERE server_id = ?)", serverID)
+}
+
+// HistoryAll returns every run of every server with its speed rows, in id
+// order — three queries for the whole fleet, for the overview.
+func (st *YABSStore) HistoryAll(ctx context.Context) ([]YABSRun, error) {
+	return st.history(ctx, "", "")
+}
+
+// history loads runs matching runFilter and the speed rows matching
+// speedFilter (the same scope, expressed against yabs_id).
+func (st *YABSStore) history(ctx context.Context, runFilter, speedFilter string, args ...any) ([]YABSRun, error) {
+	q := QuerierFrom(ctx, st.DB)
+	rows, err := q.QueryContext(ctx,
+		"SELECT "+yabsColumns+" FROM yabs"+runFilter+" ORDER BY id", args...)
+	if err != nil {
+		return nil, err
+	}
+	var runs []YABSRun
+	index := map[int64]int{}
+	for rows.Next() {
+		y, err := scanYABS(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		index[y.ID] = len(runs)
+		runs = append(runs, YABSRun{YABS: *y})
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(runs) == 0 {
+		return nil, nil
+	}
+
+	const order = " ORDER BY yabs_id, id"
+	disks, err := q.QueryContext(ctx, YABSDiskSpeedSelect+speedFilter+order, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer disks.Close()
+	for disks.Next() {
+		d, err := ScanYABSDiskSpeed(disks)
+		if err != nil {
+			return nil, err
+		}
+		if i, ok := index[d.YabsID]; ok {
+			runs[i].Disks = append(runs[i].Disks, d)
+		}
+	}
+	if err := disks.Err(); err != nil {
+		return nil, err
+	}
+
+	network, err := q.QueryContext(ctx, YABSNetworkSpeedSelect+speedFilter+order, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer network.Close()
+	for network.Next() {
+		n, err := ScanYABSNetworkSpeed(network)
+		if err != nil {
+			return nil, err
+		}
+		if i, ok := index[n.YabsID]; ok {
+			runs[i].Network = append(runs[i].Network, n)
+		}
+	}
+	return runs, network.Err()
+}
+
 // ListFor returns runs for one server, newest first.
 func (st *YABSStore) ListFor(ctx context.Context, serverID int64) ([]YABSListItem, error) {
 	rows, err := QuerierFrom(ctx, st.DB).QueryContext(ctx, `
