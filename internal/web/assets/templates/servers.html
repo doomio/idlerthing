@@ -55,12 +55,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 <div class="list-controls">
   <div class="tabs">
-    <a class="pill{{if eq $v.Status "active"}} active{{end}}" href="{{$v.StatusLink "active"}}"
-       hx-get="{{$v.StatusLink "active"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Active ({{$v.ActiveCount}})</a>
-    <a class="pill{{if eq $v.Status "inactive"}} active{{end}}" href="{{$v.StatusLink "inactive"}}"
-       hx-get="{{$v.StatusLink "inactive"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">Inactive ({{$v.InactiveCount}})</a>
-    <a class="pill{{if eq $v.Status "all"}} active{{end}}" href="{{$v.StatusLink "all"}}"
-       hx-get="{{$v.StatusLink "all"}}" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">All</a>
+    <a class="pill{{if eq $v.Status "active"}} active{{end}}" href="{{$v.StatusLink "active"}}">Active ({{$v.ActiveCount}})</a>
+    <a class="pill{{if eq $v.Status "inactive"}} active{{end}}" href="{{$v.StatusLink "inactive"}}">Inactive ({{$v.InactiveCount}})</a>
+    <a class="pill{{if eq $v.Status "all"}} active{{end}}" href="{{$v.StatusLink "all"}}">All</a>
     <form method="post" action="/prefs/short-hostnames" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <button type="submit" class="pill{{if $v.ShortHostnames}} active{{end}}"
@@ -70,7 +67,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
   <div class="controls-right">
     <input type="search" name="q" value="{{$v.Q}}" aria-label="Search servers" placeholder="Search hostname, model, provider, OS…"
            class="search-input"
-           hx-get="/servers?status={{$v.Status}}&sort={{$v.Sort}}&dir={{$v.Dir}}"
+           {{/* The URL carries status only: sort/dir resolve server-side from the
+               persisted pref (listSort), so a swap can never re-send a value
+               another control changed after this input was rendered. */}}
+           hx-get="/servers?status={{$v.Status}}"
            hx-trigger="keyup changed delay:300ms" hx-target="#server-table-wrap" hx-swap="innerHTML" hx-push-url="true">
     <details class="col-chooser">
       <summary class="btn">Columns {{$v.VisibleCount}}/{{$v.TotalCount}}</summary>

@@ -274,16 +274,84 @@ func TestServerSearchAndSort(t *testing.T) {
 }
 
 // TestListToolbarHoldsNoStaleState guards the htmx contract on the list
-// pages: table swaps replace only #<base>-table-wrap, so any state baked
-// into the toolbar (active tab, search URL params) went stale after a tab
-// or sort click. Tabs therefore navigate fully, and the search box carries
-// its status as a form field — the same form is the no-JS fallback, and
-// sort/dir resolve server-side from the saved pref.
+// pages: table swaps replace only #<base>-table-wrap, so any state a
+// toolbar request fails to re-send went stale after a tab, sort or search
+// swap. The two pages solve it differently and both are pinned here:
+//
+//   - /servers (sortable-columns toolbar): sort/dir live server-side in a
+//     per-user pref and are deliberately absent from tab and search URLs —
+//     a URL that re-sent them could only ever carry the value baked at page
+//     render, silently reverting a sort the user chose since. Tabs navigate
+//     fully so the toolbar itself never survives a status change, and the
+//     search input carries exactly the one state it can know is current:
+//     status. Sortable headers live inside the swapped table, so their URLs
+//     are rebuilt on every swap and must carry status, sort and dir.
+//   - /shared keeps the older contract: tabs navigate fully, and the search
+//     box sits in a GET form that carries status as a field — the same form
+//     is the no-JS fallback.
 func TestListToolbarHoldsNoStaleState(t *testing.T) {
-	ts, _ := newTestServer(t)
+	ts, db := newTestServer(t)
 	client := authedClient(t, ts)
 
-	for _, page := range []string{"/servers", "/shared"} {
+	resp, err := client.Get(ts.URL + "/servers")
+	if err != nil {
+		t.Fatalf("GET /servers: %v", err)
+	}
+	body := readBody(t, resp)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /servers: %d", resp.StatusCode)
+	}
+	toolbar := toolbarHTML(t, body, "/servers")
+	for _, pill := range strings.Split(toolbar, `<a class="pill`)[1:] {
+		if strings.Contains(pill[:strings.IndexByte(pill, '>')], `hx-get=`) {
+			t.Error("/servers: tab pills must navigate fully, not htmx-swap (the toolbar is not re-rendered by a table swap)")
+		}
+	}
+	if !strings.Contains(toolbar, `<a class="pill" href="/servers?`) {
+		t.Error("/servers: tab pills must keep their state-carrying href")
+	}
+	search := strings.Index(toolbar, `<input type="search" name="q"`)
+	if search < 0 {
+		t.Fatal("/servers: search input not found in toolbar")
+	}
+	tag := toolbar[search : search+strings.Index(toolbar[search:], `>`)]
+	if !strings.Contains(tag, `hx-get="/servers?status=`) || strings.Contains(tag, `sort=`) || strings.Contains(tag, `dir=`) {
+		t.Errorf("/servers: search input must carry status only (sort/dir resolve from the saved pref), got %q", tag)
+	}
+	// Sortable headers render inside the swapped table: their URLs must be
+	// state-complete, because a swap rebuilds them from the current render.
+	table := body[strings.Index(body, `<div id="server-table-wrap">`):]
+	for _, u := range htmxGets(table, "/servers?") {
+		for _, param := range []string{"status=", "sort=", "dir="} {
+			if !strings.Contains(u, param) {
+				t.Errorf("/servers: table swap URL %q is missing %s", u, param)
+			}
+		}
+	}
+
+	// Behavioral half: a sort chosen on the list must survive a tab switch.
+	resp, err = client.Get(ts.URL + "/servers?sort=price&dir=asc")
+	if err != nil {
+		t.Fatalf("GET /servers?sort=price: %v", err)
+	}
+	resp.Body.Close()
+	resp, err = client.Get(ts.URL + "/servers?status=all")
+	if err != nil {
+		t.Fatalf("GET /servers?status=all: %v", err)
+	}
+	body = readBody(t, resp)
+	resp.Body.Close()
+	var pref string
+	if err := db.QueryRow(
+		"SELECT value FROM user_prefs WHERE key = 'sort_servers'").Scan(&pref); err != nil {
+		t.Fatalf("read sort pref: %v", err)
+	}
+	if pref != "price,asc" {
+		t.Errorf("sort pref after sort-then-tab = %q, want price,asc (tab switch must not reset the persisted sort)", pref)
+	}
+
+	for _, page := range []string{"/shared"} {
 		resp, err := client.Get(ts.URL + page)
 		if err != nil {
 			t.Fatalf("GET %s: %v", page, err)
@@ -302,18 +370,36 @@ func TestListToolbarHoldsNoStaleState(t *testing.T) {
 		if !strings.Contains(body, `<a class="pill" href="`+page+`?status=all">All</a>`) {
 			t.Errorf("%s: tab links should be plain navigation, not htmx swaps", page)
 		}
-		// Inside the toolbar no htmx request may embed query params: a table
-		// swap re-renders only the table, leaving old status/sort/dir stuck.
-		start := strings.Index(body, `<div class="list-controls">`)
-		if start < 0 {
-			t.Fatalf("%s: no list-controls toolbar found", page)
-		}
-		rel := strings.Index(body[start:], `<div id="`)
-		toolbar := body[start : start+rel]
-		if strings.Contains(toolbar, `hx-get="`+page+`?`) {
+		if strings.Contains(toolbarHTML(t, body, page), `hx-get="`+page+`?`) {
 			t.Errorf("%s: toolbar hx-get must not embed query params (stale after swaps)", page)
 		}
 	}
+}
+
+// toolbarHTML returns the page's toolbar region (from list-controls to the
+// first swapped content div) so tests can assert on it without parsing HTML.
+func toolbarHTML(t *testing.T, body, base string) string {
+	t.Helper()
+	start := strings.Index(body, `<div class="list-controls">`)
+	if start < 0 {
+		t.Fatalf("%s: no list-controls toolbar found", base)
+	}
+	rel := strings.Index(body[start:], `<div id="`)
+	if rel < 0 {
+		t.Fatalf("%s: toolbar never ends", base)
+	}
+	return body[start : start+rel]
+}
+
+// htmxGets returns every hx-get URL in s that has the given prefix.
+func htmxGets(s, prefix string) []string {
+	var out []string
+	for _, u := range strings.Split(s, `hx-get="`)[1:] {
+		if i := strings.IndexByte(u, '"'); i >= 0 && strings.HasPrefix(u[:i], prefix) {
+			out = append(out, u[:i])
+		}
+	}
+	return out
 }
 
 func TestServerEditAndDelete(t *testing.T) {
