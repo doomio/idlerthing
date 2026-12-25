@@ -18,7 +18,7 @@
 # Secrets stay on-host in 0600 env files; never printed, never in argv.
 set -euo pipefail
 
-BIN=/home/deploy/idlerthing/idlerthing-7f791a0
+BIN=/home/deploy/idlerthing/idlerthing-932deee
 BK=/home/deploy/idlerthing/backup
 VPN_ENV=$BK/env-vpn-20261205-fixed.txt
 APP_ENV=/home/deploy/idlerthing/backup/env-app-20261205-rotated.txt
