@@ -299,7 +299,7 @@ SOFTWARE.
 
 ---
 
-## github.com/go-jose/go-jose/v4@v4.1.4
+## github.com/go-jose/go-jose/v4@v4.1.6
 
 ### LICENSE
 
@@ -588,7 +588,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## golang.org/x/crypto@v0.59.0
+## golang.org/x/crypto@v0.62.0
 
 ### LICENSE
 
@@ -687,7 +687,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## golang.org/x/sys@v0.50.0
+## golang.org/x/sys@v0.51.0
 
 ### LICENSE
 
@@ -1303,7 +1303,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## modernc.org/sqlite@v1.63.0
+## modernc.org/sqlite@v1.64.0
 
 ### AUTHORS
 
@@ -1318,8 +1318,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 # Please keep the list sorted.
 
+andig <cpuidle@gmail.com>
 Angus Dippenaar <angusdippenaar@gmail.com>
 Artyom Pervukhin <github@artyom.dev>
+Ashton Kinslow <github@ashtonkinslow.com>
 Chris Gianelloni <wolf31o2@blinklabs.io>
 Dan Kortschak <dan@kortschak.io>
 Dan Peterson <danp@danp.net>
