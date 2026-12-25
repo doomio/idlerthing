@@ -18,6 +18,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 )
 
 // sourceBaseURL is where the Corresponding Source is published. AGPL §13
@@ -46,12 +47,27 @@ func (s *Server) Version() string {
 	return s.version
 }
 
+// sourceRef is the part of a build stamp that names a real revision. A tagged
+// release is its own ref. A build between tags carries `git describe` output
+// (v0.8.0-121-g7284217), and that whole string is not a ref in any repository —
+// only the sha tail is. Offering the untrimmed string gives a network user a
+// dead link, which is the one thing AGPL §13 requires not to happen.
+func sourceRef(version string) string {
+	if i := strings.LastIndex(version, "-g"); i >= 0 {
+		if sha := version[i+len("-g"):]; len(sha) >= 7 &&
+			strings.TrimRight(sha, "0123456789abcdefABCDEF") == "" {
+			return sha
+		}
+	}
+	return version
+}
+
 // sourceURL is the AGPL §13 offer target. A stamped release pins to its tag,
 // so the source you are offered is the source that is running; an unstamped
 // build can only point at the repository.
 func (s *Server) sourceURL() string {
 	if v := s.Version(); v != "dev" {
-		return sourceBaseURL + "/tree/" + v
+		return sourceBaseURL + "/tree/" + sourceRef(v)
 	}
 	return sourceBaseURL
 }

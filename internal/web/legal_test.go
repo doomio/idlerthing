@@ -157,3 +157,26 @@ func TestLicenseHeaderNotServedInHTML(t *testing.T) {
 		}
 	}
 }
+
+// The §13 offer has to land on a revision that exists. `git describe` output
+// for an off-tag build is not a ref in any repository, so the sha tail is what
+// the link must carry.
+func TestSourceRefFromDescribeBuilds(t *testing.T) {
+	for version, want := range map[string]string{
+		"v0.8.0":               "v0.8.0",
+		"v0.8.0-116-gab38a87":  "ab38a87",
+		"v0.8.0-121-g7284217e": "7284217e",
+		"v1.0-gamma2":          "v1.0-gamma2",
+		"v0.8.0-3-gabcdef1":    "abcdef1",
+		"main":                 "main",
+	} {
+		if got := sourceRef(version); got != want {
+			t.Errorf("sourceRef(%q) = %q, want %q", version, got, want)
+		}
+	}
+	s := &Server{}
+	s.SetVersion("v0.8.0-121-g7284217")
+	if got, want := s.sourceURL(), sourceBaseURL+"/tree/7284217"; got != want {
+		t.Errorf("sourceURL = %q, want %q", got, want)
+	}
+}
