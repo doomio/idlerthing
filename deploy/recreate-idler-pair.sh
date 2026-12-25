@@ -18,7 +18,7 @@
 # Secrets stay on-host in 0600 env files; never printed, never in argv.
 set -euo pipefail
 
-BIN=/home/deploy/idlerthing/idlerthing-e0a6844
+BIN=/home/deploy/idlerthing/idlerthing-ab38a87
 BK=/home/deploy/idlerthing/backup
 VPN_ENV=$BK/env-vpn-20261205-fixed.txt
 APP_ENV=/home/deploy/idlerthing/backup/env-app-20261205-rotated.txt
@@ -51,7 +51,7 @@ podman create --name idler-app-vpn \
   -v /home/deploy/idlerthing:/app \
   -v /home/deploy/idlerthing/data:/app/data \
   -v /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/ssl/certs/ca-certificates.crt \
-  "$APP_IMG" /app/idlerthing-e0a6844 >/dev/null
+  "$APP_IMG" "/app/$(basename "$BIN")" >/dev/null
 systemctl --user start idler-app-vpn.service
 sleep 3
 systemctl --user is-active idler-vpn.service idler-app-vpn.service
