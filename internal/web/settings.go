@@ -99,17 +99,18 @@ func isHTMX(r *http.Request) bool {
 func (s *Server) savedSettingsView(r *http.Request) settingsView {
 	row := s.memoSettings(r)
 	view := settingsView{
-		DefaultCurrency:    row.DefaultCurrency,
-		DashboardCurrency:  row.DashboardCurrency,
-		DueSoon:            strconv.Itoa(row.DueSoon),
-		RecentlyAdded:      strconv.Itoa(row.RecentlyAdded),
-		Theme:              row.Theme,
-		ServersPublic:      row.ServersPublic,
-		AccentColor:        row.AccentColor,
-		Compact:            row.Compact,
-		ExcludeUnkeptCosts: row.ExcludeUnkeptCosts,
-		PrometheusEnabled:  row.PrometheusEnabled,
-		PrometheusURL:      row.PrometheusURL,
+		PMSyncIntervalMinutes: row.PMSyncIntervalMinutes,
+		DefaultCurrency:       row.DefaultCurrency,
+		DashboardCurrency:     row.DashboardCurrency,
+		DueSoon:               strconv.Itoa(row.DueSoon),
+		RecentlyAdded:         strconv.Itoa(row.RecentlyAdded),
+		Theme:                 row.Theme,
+		ServersPublic:         row.ServersPublic,
+		AccentColor:           row.AccentColor,
+		Compact:               row.Compact,
+		ExcludeUnkeptCosts:    row.ExcludeUnkeptCosts,
+		PrometheusEnabled:     row.PrometheusEnabled,
+		PrometheusURL:         row.PrometheusURL,
 	}
 	s.fillSettingsChrome(r, &view)
 	return view
@@ -320,19 +321,20 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		// Show the submission back as typed, so one bad field does not
 		// cost the rest of the edits.
 		view := settingsView{
-			DefaultCurrency:    defaultCur,
-			DashboardCurrency:  dashCur,
-			DueSoon:            r.FormValue("due_soon_amount"),
-			RecentlyAdded:      r.FormValue("recently_added_amount"),
-			Theme:              theme,
-			ServersPublic:      serversPublic,
-			AccentColor:        accentInput,
-			Compact:            compact,
-			ExcludeUnkeptCosts: excludeUnkept,
-			PrometheusEnabled:  promEnabled,
-			PrometheusURL:      promURL,
-			Errors:             errs,
-			Notice:             &settingsNotice{Kind: "err", Message: "Nothing was saved — fix the marked fields and save again."},
+			PMSyncIntervalMinutes: interval,
+			DefaultCurrency:       defaultCur,
+			DashboardCurrency:     dashCur,
+			DueSoon:               r.FormValue("due_soon_amount"),
+			RecentlyAdded:         r.FormValue("recently_added_amount"),
+			Theme:                 theme,
+			ServersPublic:         serversPublic,
+			AccentColor:           accentInput,
+			Compact:               compact,
+			ExcludeUnkeptCosts:    excludeUnkept,
+			PrometheusEnabled:     promEnabled,
+			PrometheusURL:         promURL,
+			Errors:                errs,
+			Notice:                &settingsNotice{Kind: "err", Message: "Nothing was saved — fix the marked fields and save again."},
 		}
 		s.fillSettingsChrome(r, &view)
 		s.renderSettings(w, r, view)

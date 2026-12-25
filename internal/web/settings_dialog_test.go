@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -567,5 +569,59 @@ func TestCostTotalsExcludeUnkeptServers(t *testing.T) {
 	}
 	if m, y, note := costCards(t, client, ts, "/servers"); m != "—" || y != "—" || note != "excl. 4 not kept" {
 		t.Fatalf("servers, all left out: %q %q %q", m, y, note)
+	}
+}
+
+// A numeric input whose rendered value breaks its own min/max is not a
+// cosmetic problem: the browser refuses to submit the form at all, so settings
+// become unchangeable without developer tools. The values come from the stored
+// row, so a field the view forgets to fill renders as Go's zero.
+func TestSettingsNumbersRenderWithinTheirOwnBounds(t *testing.T) {
+	ts, _ := newTestServer(t)
+	client := authedClient(t, ts)
+
+	resp := hxDo(t, client, ts, http.MethodGet, "/settings", "", nil)
+	body := readBody(t, resp)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+
+	attr := func(tag, name string) string {
+		m := regexp.MustCompile(`\b` + name + `="([^"]*)"`).FindStringSubmatch(tag)
+		if m == nil {
+			return ""
+		}
+		return m[1]
+	}
+
+	seen := map[string]bool{}
+	for _, tag := range regexp.MustCompile(`<input[^>]*type="number"[^>]*>`).FindAllString(body, -1) {
+		name := attr(tag, "name")
+		seen[name] = true
+		raw := attr(tag, "value")
+		if raw == "" {
+			continue
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			t.Errorf("%s: value %q is not a number", name, raw)
+			continue
+		}
+		for _, bound := range []struct{ label, op string }{{"min", "<"}, {"max", ">"}} {
+			n, err := strconv.Atoi(attr(tag, bound.label))
+			if err != nil {
+				continue
+			}
+			if (bound.op == "<" && v < n) || (bound.op == ">" && v > n) {
+				t.Errorf("%s: rendered value %d breaks %s=%d, so no save can be submitted",
+					name, v, bound.label, n)
+			}
+		}
+	}
+	for _, name := range []string{"due_soon_amount", "recently_added_amount", "pm_sync_interval_minutes"} {
+		if !seen[name] {
+			t.Errorf("settings form has no %s input", name)
+		}
 	}
 }
