@@ -62,7 +62,12 @@ func (s *Server) memoSettings(r *http.Request) *settingsRow {
 	if m.settings != nil {
 		return m.settings
 	}
-	row := &settingsRow{Theme: "dark", AccentColor: defaultAccent}
+	// These are the schema defaults (0001_init.sql, 0025_pm_sync.sql) rather
+	// than Go zero values on purpose: the settings form renders this row when
+	// the read fails, and a 0 in a field whose min is 15 makes the browser
+	// reject the form, so every save would fail without a request ever being
+	// sent. See settings.go.
+	row := &settingsRow{Theme: "dark", AccentColor: defaultAccent, DueSoon: 14, RecentlyAdded: 5, PMSyncIntervalMinutes: 360}
 	var theme, accent, promURL string
 	var serversPublic, compact, promEnabled, excludeUnkept int
 	err := s.db.QueryRowContext(r.Context(), `

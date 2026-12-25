@@ -161,7 +161,7 @@ func TestServerKeepAndInitialPriceEdit(t *testing.T) {
 	body = readBody(t, resp)
 	resp.Body.Close()
 	if strings.Contains(body, `name="keep" checked`) || strings.Contains(body, `name="initial_free" checked`) ||
-		!strings.Contains(body, `name="initial_price" min="0" step="0.01" placeholder="Copy of price" value="12.5"`) ||
+		!strings.Contains(body, `name="initial_price" min="0" step="any" placeholder="Copy of price" value="12.5"`) ||
 		!strings.Contains(body, `<option value="3" selected>`) {
 		t.Fatal("edit form should re-render keep off, Free off, 12.5 and Semi-Annual")
 	}

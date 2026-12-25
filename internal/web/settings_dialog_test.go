@@ -21,8 +21,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -587,38 +585,7 @@ func TestSettingsNumbersRenderWithinTheirOwnBounds(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 
-	attr := func(tag, name string) string {
-		m := regexp.MustCompile(`\b` + name + `="([^"]*)"`).FindStringSubmatch(tag)
-		if m == nil {
-			return ""
-		}
-		return m[1]
-	}
-
-	seen := map[string]bool{}
-	for _, tag := range regexp.MustCompile(`<input[^>]*type="number"[^>]*>`).FindAllString(body, -1) {
-		name := attr(tag, "name")
-		seen[name] = true
-		raw := attr(tag, "value")
-		if raw == "" {
-			continue
-		}
-		v, err := strconv.Atoi(raw)
-		if err != nil {
-			t.Errorf("%s: value %q is not a number", name, raw)
-			continue
-		}
-		for _, bound := range []struct{ label, op string }{{"min", "<"}, {"max", ">"}} {
-			n, err := strconv.Atoi(attr(tag, bound.label))
-			if err != nil {
-				continue
-			}
-			if (bound.op == "<" && v < n) || (bound.op == ">" && v > n) {
-				t.Errorf("%s: rendered value %d breaks %s=%d, so no save can be submitted",
-					name, v, bound.label, n)
-			}
-		}
-	}
+	seen := assertNumberInputsSubmittable(t, "settings", body)
 	for _, name := range []string{"due_soon_amount", "recently_added_amount", "pm_sync_interval_minutes"} {
 		if !seen[name] {
 			t.Errorf("settings form has no %s input", name)
