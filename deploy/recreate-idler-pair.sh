@@ -43,7 +43,24 @@ podman create --name idler-vpn --hostname idler-vpn \
   -v /home/deploy/idlerthing/vpn/wg0.conf:/run/secrets/wg0.conf \
   "$VPN_IMG" >/dev/null
 systemctl --user start idler-vpn.service
-sleep 6
+# gluetun's DNS-over-TLS resolver comes up later than the tunnel: on 2026-12-25
+# the app started 6s in, could not resolve its OIDC issuer, exited fatal, and
+# only recovered on systemd's next restart ~2 minutes later. Wait for a real
+# answer instead of a fixed sleep; if it never arrives, start the app anyway
+# (Restart=always still retries) but say so.
+DNS_READY=0
+for _ in $(seq 1 30); do
+  if timeout 6 podman exec idler-vpn getent hosts one.one.one.one >/dev/null 2>&1; then
+    DNS_READY=1
+    break
+  fi
+  sleep 3
+done
+if [ "$DNS_READY" = 1 ]; then
+  echo "tunnel dns ready"
+else
+  echo "WARNING: tunnel dns never resolved; starting the app regardless" >&2
+fi
 podman create --name idler-app-vpn \
   --network container:idler-vpn \
   --security-opt label=disable \
