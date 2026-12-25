@@ -1,0 +1,23 @@
+[Unit]
+Description=idlerthing inside WireGuard namespace
+Requires=idler-vpn.service
+After=idler-vpn.service
+
+[Service]
+Type=simple
+# gluetun's DNS-over-TLS resolver comes up later than the WireGuard tunnel, and
+# the app resolves its OIDC issuer during startup. Starting inside that window
+# means a fatal exit and a retry ten seconds later: measured at 2m18s of public
+# 502s during the 2026-12-25 v0.8.0 cutover, and on a cold boot nobody is
+# watching. Wait for a real answer instead. The leading "-" and the bounded loop
+# are both deliberate — if resolution never arrives, the app starts anyway and
+# behaves exactly as it did before this line existed.
+ExecStartPre=-/bin/sh -c 'for i in $(seq 1 30); do /usr/bin/podman exec idler-vpn getent hosts one.one.one.one >/dev/null 2>&1 && exit 0; sleep 3; done'
+TimeoutStartSec=240
+ExecStart=/usr/bin/podman start -a idler-app-vpn
+ExecStop=/usr/bin/podman stop -t 15 idler-app-vpn
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Every 2 minutes: check the idlerthing DNS path and self-heal it
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15
+Persistent=true
+# Note: Persistent= only replays OnCalendar schedules, so it is inert with
+# OnUnitActiveSec. Kept as approved; the guard resumes on its own regardless.
+
+[Install]
+WantedBy=timers.target

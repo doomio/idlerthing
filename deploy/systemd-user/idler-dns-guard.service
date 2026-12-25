@@ -1,0 +1,17 @@
+[Unit]
+Description=Idlerthing DNS path guard (app namespace resolution vs independent DoT authority)
+# Network is a prerequisite for the DoT probe, but the WireGuard tunnel itself is
+# what this unit supervises, so no Wants= on idler-vpn: an independent check must
+# not be pulled down when the supervised service fails.
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/idler-dns-guard.sh
+# The guard reports findings in its log and exits 0 by design; a non-zero exit
+# would make systemd rate-limit the timer.
+TimeoutStartSec=180
+Nice=10
+
+[Install]
+WantedBy=default.target

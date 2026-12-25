@@ -1,0 +1,14 @@
+[Unit]
+Description=WireGuard egress for idlerthing
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/podman start -a idler-vpn
+ExecStop=/usr/bin/podman stop -t 15 idler-vpn
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
