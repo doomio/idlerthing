@@ -1,0 +1,15 @@
+[Unit]
+Description=Idlerthing database backup (online sqlite copy, verified)
+# Ordering only: the backup reads the live file, it does not need the app
+# running, and it must not need to.
+After=idler-app-vpn.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/idlerthing-backup.sh
+TimeoutStartSec=600
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

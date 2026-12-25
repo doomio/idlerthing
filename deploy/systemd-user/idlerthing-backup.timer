@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily idlerthing database backup
+
+[Timer]
+# OnCalendar is evaluated in the machine's zone, and this host runs EST, so this
+# is 03:17 local (08:17 UTC) — an off-peak hour, and deliberately not a round
+# minute so it never contends with the other timers on the host.
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10m
+# If the box was down or suspended at 03:17, run the missed backup as soon as it
+# is back rather than waiting for tomorrow.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

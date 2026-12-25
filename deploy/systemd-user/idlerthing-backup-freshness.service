@@ -1,0 +1,11 @@
+[Unit]
+Description=Idlerthing backup freshness witness
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/idlerthing-backup.sh check-freshness
+TimeoutStartSec=120
+Nice=15
+
+[Install]
+WantedBy=default.target

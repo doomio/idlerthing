@@ -1,0 +1,12 @@
+[Unit]
+Description=Every 6 hours: confirm an idlerthing database backup is recent
+
+[Timer]
+# First look half an hour after boot (before the daily job has had a chance to
+# run, so a box that stayed down over the window is reported), then every 6h.
+OnBootSec=30min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
