@@ -72,7 +72,6 @@ type Server struct {
 	livemon    liveMonCache
 
 	publicCache     publicCacheEntry
-	oidc            *oidcLogin
 	behindTLSProxy  bool
 	allowHTTPIngest bool           // IDLER_BEHIND_TLS_PROXY
 	baseURL         string         // IDLER_BASE_URL ("" = derive from request)
@@ -83,6 +82,12 @@ type Server struct {
 	pmapiURL string
 	sshPoll  func(context.Context, *model.Seedbox) (sshPollResult, error)
 	qbtPoll  func(context.Context, *model.Seedbox) (string, error)
+
+	// oidc is installed after startup by the background discovery retry
+	// (oidc.go), so it changes while handlers are running and every read goes
+	// through currentOIDC.
+	oidcMu sync.RWMutex
+	oidc   *oidcLogin
 
 	// pmSyncing serialises fleet syncs so a burst of clicks cannot launch
 	// several fetches at once (the provider rate-limits by key). Per-Server

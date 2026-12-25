@@ -222,7 +222,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, csrfToken, 
 		Theme:     s.currentTheme(r),
 		CSRFToken: csrfToken,
 		Error:     errMsg,
-		OIDC:      s.oidc != nil,
+		OIDC:      s.currentOIDC() != nil,
 	})
 }
 

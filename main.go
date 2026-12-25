@@ -309,9 +309,12 @@ func run() error {
 	webServer.SetBaseURL(cfg.BaseURL)
 	webServer.SetPMAPIURL(cfg.PMAPIURL)
 	if cfg.OIDCIssuer != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := webServer.SetOIDC(ctx, cfg.OIDCIssuer, cfg.OIDCDiscoveryURL, cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.BaseURL, cfg.OIDCSubjects); err != nil {
+		// Process-scoped, not a single discovery deadline: StartOIDC keeps
+		// retrying in the background after the listener is up, and that loop
+		// must end when the process does.
+		oidcCtx, stopOIDC := context.WithCancel(context.Background())
+		defer stopOIDC()
+		if err := webServer.StartOIDC(oidcCtx, cfg.OIDCIssuer, cfg.OIDCDiscoveryURL, cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.BaseURL, cfg.OIDCSubjects); err != nil {
 			return fmt.Errorf("OIDC discovery: %w", err)
 		}
 	}

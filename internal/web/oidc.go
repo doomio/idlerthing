@@ -42,13 +42,14 @@ type oidcLogin struct {
 	verify   func(*http.Request, string, string) (string, error)
 }
 
-// SetOIDC enables explicitly pinned IdP identities for this single-admin app.
-// Discovery errors fail startup rather than leaving a misleading SSO button.
-func (s *Server) SetOIDC(ctx context.Context, issuer, discoveryURL, clientID, clientSecret, baseURL, subjects string) error {
+// newOIDCLogin resolves the IdP and freezes the pinned subject allowlist into a
+// provider that can be published atomically. Discovery failures are returned to
+// the caller, which decides whether they are fatal (see StartOIDC).
+func (s *Server) newOIDCLogin(ctx context.Context, issuer, discoveryURL, clientID, clientSecret, baseURL, subjects string) (*oidcLogin, error) {
 	allowed := make(map[string]struct{})
 	for _, id := range strings.Split(subjects, ",") {
 		if id == "" || strings.TrimSpace(id) != id {
-			return errors.New("OIDC subjects must be nonempty and exact")
+			return nil, errors.New("OIDC subjects must be nonempty and exact")
 		}
 		allowed[id] = struct{}{}
 	}
@@ -60,14 +61,109 @@ func (s *Server) SetOIDC(ctx context.Context, issuer, discoveryURL, clientID, cl
 		provider, err = oidc.NewProvider(ctx, issuer)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.oidc = &oidcLogin{
+	return &oidcLogin{
 		subjects: allowed,
 		oauth:    oauth2.Config{ClientID: clientID, ClientSecret: clientSecret, RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/oidc/callback", Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID}},
 		verifier: provider.Verifier(&oidc.Config{ClientID: clientID}),
+	}, nil
+}
+
+// currentOIDC returns the enabled provider, or nil while SSO is unavailable.
+// Handlers take this snapshot once so a concurrent retry cannot swap the config
+// and the subject allowlist underneath a single request.
+func (s *Server) currentOIDC() *oidcLogin {
+	s.oidcMu.RLock()
+	defer s.oidcMu.RUnlock()
+	return s.oidc
+}
+
+func (s *Server) publishOIDC(o *oidcLogin) {
+	s.oidcMu.Lock()
+	defer s.oidcMu.Unlock()
+	s.oidc = o
+}
+
+// StartOIDC enables explicitly pinned IdP identities for this single-admin app
+// without holding the process hostage to its IdP. When discovery fails because
+// the request never completed — the 2026-12-25 cutover, where DNS inside the
+// freshly recreated tunnel was not answering yet — the app starts anyway and a
+// background retry publishes the provider once the IdP answers. Until then the
+// login page has no SSO button, and password login, the documented recovery
+// path, works.
+//
+// Everything the IdP actually answered about stays fatal: a mismatched issuer, a
+// non-HTTPS endpoint or an unreadable document is a configuration error, and
+// retrying one only delays saying so.
+func (s *Server) StartOIDC(ctx context.Context, issuer, discoveryURL, clientID, clientSecret, baseURL, subjects string) error {
+	attempt := func(ctx context.Context) (*oidcLogin, error) {
+		return s.newOIDCLogin(ctx, issuer, discoveryURL, clientID, clientSecret, baseURL, subjects)
 	}
+	o, err := s.discoverOIDC(ctx, attempt)
+	if err == nil {
+		s.publishOIDC(o)
+		return nil
+	}
+	if !oidcUnreachable(err) {
+		return err
+	}
+	slog.Warn("OIDC discovery unreachable, starting without SSO and retrying in the background", "err", err)
+	go s.retryOIDC(ctx, attempt, time.After)
 	return nil
+}
+
+// oidcRetryWaits is the capped backoff between background discovery attempts:
+// quick enough to ride out a tunnel's DNS warm-up, slow enough that a dead
+// resolver is not hammered for hours.
+var oidcRetryWaits = []time.Duration{5 * time.Second, 15 * time.Second, time.Minute, 5 * time.Minute}
+
+// oidcAttemptTimeout bounds one discovery attempt. A dead resolver answers at
+// once, but a path that drops packets can hold a dial open indefinitely.
+const oidcAttemptTimeout = 10 * time.Second
+
+// discoverOIDC runs a single attempt under the per-attempt deadline, so one
+// silent network path cannot consume the whole startup.
+func (s *Server) discoverOIDC(parent context.Context, attempt func(context.Context) (*oidcLogin, error)) (*oidcLogin, error) {
+	ctx, cancel := context.WithTimeout(parent, oidcAttemptTimeout)
+	defer cancel()
+	return attempt(ctx)
+}
+
+// retryOIDC publishes the provider the first time an attempt succeeds, then
+// stops; a permanently broken configuration degrades to "no SSO" rather than
+// looping forever. after is injected so tests can drive the schedule.
+func (s *Server) retryOIDC(parent context.Context, attempt func(context.Context) (*oidcLogin, error), after func(time.Duration) <-chan time.Time) {
+	for round := 1; ; round++ {
+		wait := oidcRetryWaits[min(round, len(oidcRetryWaits))-1]
+		select {
+		case <-parent.Done():
+			return
+		case <-after(wait):
+		}
+		o, err := s.discoverOIDC(parent, attempt)
+		if err == nil {
+			s.publishOIDC(o)
+			slog.Info("OIDC discovery recovered, SSO login enabled", "attempts", round)
+			return
+		}
+		if !oidcUnreachable(err) {
+			slog.Error("OIDC discovery rejected the configuration, leaving SSO disabled", "err", err)
+			return
+		}
+		if round < 5 || round%20 == 0 {
+			slog.Warn("OIDC discovery still unreachable", "attempts", round, "err", err)
+		}
+	}
+}
+
+// oidcUnreachable reports whether err means "the discovery document never
+// arrived". net/http returns every request-level failure — DNS, refused
+// connect, dial timeout, TLS handshake — as *url.Error, and go-oidc hands that
+// error back unwrapped from NewProvider.
+func oidcUnreachable(err error) bool {
+	var urlErr *url.Error
+	return errors.As(err, &urlErr)
 }
 
 func oidcProvider(ctx context.Context, discoveryURL, issuer string) (*oidc.Provider, error) {
@@ -112,7 +208,8 @@ func (s *Server) oidcCookie(w http.ResponseWriter, r *http.Request, name, value 
 }
 
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
-	if s.oidc == nil {
+	o := s.currentOIDC()
+	if o == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -131,11 +228,12 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 	s.oidcCookie(w, r, "idler_oidc_nonce", nonce, int(oidcCookieAge.Seconds()))
 	verifier := oauth2.GenerateVerifier()
 	s.oidcCookie(w, r, "idler_oidc_pkce", verifier, int(oidcCookieAge.Seconds()))
-	http.Redirect(w, r, s.oidc.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	http.Redirect(w, r, o.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
-	if s.oidc == nil {
+	o := s.currentOIDC()
+	if o == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -152,12 +250,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	var subject string
 	var err error
-	if s.oidc.verify != nil {
-		subject, err = s.oidc.verify(r, r.URL.Query().Get("code"), nonce.Value)
+	if o.verify != nil {
+		subject, err = o.verify(r, r.URL.Query().Get("code"), nonce.Value)
 	} else {
-		subject, err = s.oidc.verifyCode(r.Context(), r.URL.Query().Get("code"), nonce.Value, pkce.Value)
+		subject, err = o.verifyCode(r.Context(), r.URL.Query().Get("code"), nonce.Value, pkce.Value)
 	}
-	_, authorized := s.oidc.subjects[subject]
+	_, authorized := o.subjects[subject]
 	if err != nil || subject == "" || !authorized {
 		slog.Warn("OIDC login rejected", "reason", "identity not authorized or token verification failed")
 		http.Error(w, "OIDC identity not authorized", http.StatusForbidden)
