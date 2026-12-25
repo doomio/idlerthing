@@ -23,30 +23,44 @@ import (
 )
 
 // RunPMSync refreshes keyed providers at startup and then periodically.
-// The interval is read after each wake, so Settings changes take effect on the next cycle.
+// The interval is read after each cycle, so Settings changes take effect on the
+// next wake. A cycle that failed waits pmSyncRetryDelay instead, so a transient
+// fault at startup does not freeze the fleet page for the rest of the interval.
 func (s *Server) RunPMSync(ctx context.Context, after func(time.Duration) <-chan time.Time) {
-	if ctx.Err() == nil {
-		s.syncPM(ctx)
-	}
+	wait := pmSyncRetryDelay
 	for ctx.Err() == nil {
-		var minutes int
-		if err := s.db.QueryRowContext(ctx, "SELECT pm_sync_interval_minutes FROM settings WHERE id=1").Scan(&minutes); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			slog.Error("read PM sync interval", "err", err)
-			minutes = 15
-		}
-		if minutes < 15 || minutes > 10080 {
-			minutes = 360
+		if kind, _ := s.syncPM(ctx); kind == "ok" {
+			wait = s.pmSyncInterval(ctx)
+		} else {
+			wait = pmSyncRetryDelay
+			slog.Info("PM sync cycle failed, retrying early", "in", wait)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-after(time.Duration(minutes) * time.Minute):
-		}
-		if ctx.Err() == nil {
-			s.syncPM(ctx)
+		case <-after(wait):
 		}
 	}
+}
+
+// pmSyncRetryDelay is the gap after a failed cycle. A whole configured interval
+// (360 minutes by default) is the right price for a successful fetch that found
+// nothing new; it is the wrong price for a request that never got an answer.
+const pmSyncRetryDelay = 5 * time.Minute
+
+// pmSyncInterval reads the configured period. A settings row that cannot be
+// read is not a reason to stop syncing, and an out-of-range value cannot be
+// stored by the settings form, so both fall back rather than stall the loop.
+func (s *Server) pmSyncInterval(ctx context.Context) time.Duration {
+	var minutes int
+	if err := s.db.QueryRowContext(ctx, "SELECT pm_sync_interval_minutes FROM settings WHERE id=1").Scan(&minutes); err != nil {
+		if ctx.Err() == nil {
+			slog.Error("read PM sync interval", "err", err)
+		}
+		minutes = 15
+	}
+	if minutes < 15 || minutes > 10080 {
+		minutes = 360
+	}
+	return time.Duration(minutes) * time.Minute
 }

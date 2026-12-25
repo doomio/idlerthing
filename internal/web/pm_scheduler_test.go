@@ -53,3 +53,44 @@ func TestPMSyncIntervalReloadsSetting(t *testing.T) {
 		t.Fatal("scheduler did not reload setting")
 	}
 }
+
+// The 2026-12-25 cutover's startup sync died on "read: connection reset by peer"
+// while the tunnel was still settling, and with the interval at 360 minutes the
+// fleet page kept serving a feed that was known to be wrong until the next
+// scheduled cycle — six hours of a stale inventory that a five minute retry
+// would have healed on its own.
+func TestPMSyncRetriesEarlyAfterAFailedCycle(t *testing.T) {
+	_, db, srv := newTestServerFull(t)
+	srv.pmapiURL = "http://127.0.0.1:1/api/v1/services"
+	if _, err := db.Exec("INSERT INTO providers (name, pm_api_key) VALUES ('Unreachable Host', 'key')"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ticks := make(chan time.Time, 1)
+	intervals := make(chan time.Duration, 2)
+	go srv.RunPMSync(ctx, func(d time.Duration) <-chan time.Time {
+		intervals <- d
+		return ticks
+	})
+	wait := func(what string) time.Duration {
+		t.Helper()
+		select {
+		case got := <-intervals:
+			return got
+		case <-time.After(3 * time.Second):
+			t.Fatalf("scheduler did not schedule the %s cycle", what)
+			return 0
+		}
+	}
+	if got := wait("first"); got != pmSyncRetryDelay {
+		t.Fatalf("wait after a failed cycle = %v, want the %v retry delay", got, pmSyncRetryDelay)
+	}
+	if _, err := db.Exec("DELETE FROM providers WHERE name = 'Unreachable Host'"); err != nil {
+		t.Fatal(err)
+	}
+	ticks <- time.Now()
+	if got := wait("second"); got != 6*time.Hour {
+		t.Fatalf("wait after a successful cycle = %v, want the configured interval", got)
+	}
+}
